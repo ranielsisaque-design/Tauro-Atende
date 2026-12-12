@@ -6,6 +6,8 @@ export type WebhookDeps = {
   appSecret: () => string;
   /** Runs work after the response is sent (next/server `after` in production). */
   schedule: (task: () => Promise<void>) => void;
+  /** Returns true if the message is new, false if it was already received. Throws on failure. */
+  claimMessage: (waMessageId: string) => Promise<boolean>;
   onTextMessage: (msg: IncomingText) => Promise<void>;
   log?: (message: string, extra?: unknown) => void;
 };
@@ -41,7 +43,18 @@ export function createWhatsAppWebhook(deps: WebhookDeps) {
       return new Response("Bad request", { status: 400 });
     }
 
-    const messages = extractTextMessages(payload);
+    // Idempotency: keep only messages never seen before. If the database fails,
+    // answer 500 so Meta redelivers instead of losing the message.
+    const messages: IncomingText[] = [];
+    try {
+      for (const msg of extractTextMessages(payload)) {
+        if (await deps.claimMessage(msg.waMessageId)) messages.push(msg);
+      }
+    } catch (err) {
+      log("Falha ao registrar mensagens recebidas", err);
+      return new Response("Server error", { status: 500 });
+    }
+
     if (messages.length > 0) {
       // Rule 4: answer 200 now, do the work afterwards.
       deps.schedule(async () => {

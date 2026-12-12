@@ -10,17 +10,24 @@ const URL_BASE = "https://example.test/api/webhooks/whatsapp";
 function setup() {
   const tasks: Array<() => Promise<void>> = [];
   const onTextMessage = vi.fn<(m: IncomingText) => Promise<void>>().mockResolvedValue();
+  const seen = new Set<string>();
+  const claimMessage = vi.fn(async (id: string) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
   const webhook = createWhatsAppWebhook({
     verifyToken: () => VERIFY,
     appSecret: () => SECRET,
     schedule: (t) => tasks.push(t),
+    claimMessage,
     onTextMessage,
     log: () => {},
   });
   const runScheduled = async () => {
     for (const t of tasks) await t();
   };
-  return { webhook, tasks, onTextMessage, runScheduled };
+  return { webhook, tasks, onTextMessage, claimMessage, runScheduled };
 }
 
 function textPayload(body = "oi, quanto é o corte?") {
@@ -161,5 +168,35 @@ describe("POST (eventos)", () => {
     await webhook.POST(post(raw, computeSignature(raw, SECRET)));
     await runScheduled();
     expect(onTextMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("a mesma mensagem entregue duas vezes é tratada uma vez só", async () => {
+    const { webhook, onTextMessage, runScheduled } = setup();
+    const raw = JSON.stringify(textPayload());
+    const sig = computeSignature(raw, SECRET);
+
+    const first = await webhook.POST(post(raw, sig));
+    const second = await webhook.POST(post(raw, sig));
+    await runScheduled();
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(onTextMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("devolve 500 quando o banco falha, para a Meta reenviar", async () => {
+    const { webhook, claimMessage, tasks } = setup();
+    claimMessage.mockRejectedValueOnce(new Error("banco fora do ar"));
+    const raw = JSON.stringify(textPayload());
+    const res = await webhook.POST(post(raw, computeSignature(raw, SECRET)));
+    expect(res.status).toBe(500);
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("assinatura inválida não chega a tocar no banco", async () => {
+    const { webhook, claimMessage } = setup();
+    const raw = JSON.stringify(textPayload());
+    await webhook.POST(post(raw, "sha256=errada"));
+    expect(claimMessage).not.toHaveBeenCalled();
   });
 });
