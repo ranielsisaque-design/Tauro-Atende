@@ -20,7 +20,13 @@ Os nomes dos menus da Meta mudam com frequência; se algum não bater, procure p
    - Project URL → `NEXT_PUBLIC_SUPABASE_URL`
    - chave `anon` / publishable → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - chave `service_role` / secret → `SUPABASE_SERVICE_ROLE_KEY` (nunca no navegador, nunca no repositório)
-3. Opcional agora, obrigatório na Fase 1: `npx supabase login` e `npx supabase link --project-ref SEU_REF`.
+3. Aplique a primeira migração (tabela `inbound_messages`, que evita responder duas vezes à mesma mensagem). No computador, dentro da pasta do projeto:
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref SEU_REF
+   npx supabase db push
+   ```
+   Sem essa migração o webhook responde 500 a toda mensagem, porque não consegue registrar o id dela.
 
 ## 3. Meta for Developers
 
@@ -61,7 +67,8 @@ Os nomes dos menus da Meta mudam com frequência; se algum não bater, procure p
      -d '{"object":"whatsapp_business_account"}'
    ```
    Resposta esperada: `HTTP/2 401`.
-3. Com os dois funcionando, troque a linha "Fase atual" do `CLAUDE.md` para Fase 1.
+3. Mensagem repetida: no **Supabase → Table Editor → `inbound_messages`**, cada mensagem que você mandou aparece uma vez, com o id da Meta. Se a Meta reenviar a mesma, ela é ignorada e o eco não sai duas vezes.
+4. Com tudo funcionando, rode `npm run portao` (precisa estar verde) e troque a linha "Fase atual" do `CLAUDE.md` para Fase 1.
 
 ## Rodar no seu computador
 
@@ -70,6 +77,7 @@ cp .env.example .env.local   # preencha os valores
 npm install
 npm run dev                  # http://localhost:3000
 npm test                     # testes
+npm run portao               # lint, typecheck, testes, segredos
 ```
 
 Para a Meta alcançar o seu computador seria preciso um túnel (ex.: Cloudflare Tunnel); na prática é mais simples testar o webhook direto na Vercel.

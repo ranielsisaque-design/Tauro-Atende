@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "evals": "node scripts/evals-placeholder.mjs"
+    "evals": "node scripts/evals-placeholder.mjs",
+    "portao": "node scripts/portao.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
